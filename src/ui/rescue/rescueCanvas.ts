@@ -168,12 +168,13 @@ function pin(ctx: CanvasRenderingContext2D, x: number, y: number, t: number, urg
 }
 
 /** Waiting / boarding survivor with pickup ring, patience arc and sonar pulse. */
-export function drawSurvivor(ctx: CanvasRenderingContext2D, v: Survivor, t: number, opts: { showPatience?: boolean } = {}) {
+export function drawSurvivor(ctx: CanvasRenderingContext2D, v: Survivor, t: number, opts: { showPatience?: boolean; showMarkers?: boolean } = {}) {
   if (v.status === 'onboard' || v.status === 'rescued') return;
   if (v.status === 'lost') {
     figure(ctx, v.x, v.y, 0, 0.22);
     return;
   }
+  if (opts.showMarkers === false) { figure(ctx, v.x, v.y, t); return; }
   const boarding = v.status === 'boarding' || v.board > 0;
   // sonar pulse (two staggered rings) — readable from a block away
   for (const off of [0, 0.5]) {
@@ -245,7 +246,7 @@ export function drawSafeZone(ctx: CanvasRenderingContext2D, s: RescueState['safe
 }
 
 /** Everything Rescue Run draws in the world, in the right order. */
-export function drawRescueWorld(ctx: CanvasRenderingContext2D, s: RescueState, t: number, opts: { showPatience?: boolean } = {}) {
+export function drawRescueWorld(ctx: CanvasRenderingContext2D, s: RescueState, t: number, opts: { showPatience?: boolean; showMarkers?: boolean } = {}) {
   const onboard = s.survivors.some((v) => v.status === 'onboard');
   drawSafeZone(ctx, s.safe, s.dropProgress, onboard, t);
   for (const v of s.survivors) drawSurvivor(ctx, v, t, opts);

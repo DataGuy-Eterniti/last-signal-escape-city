@@ -1,5 +1,5 @@
 import type { World } from '../../engine/world';
-import { HR, INNER, SIDEWALK, METERS_PER_PX, hash, roadX, roadY, segKey } from '../../engine/world';
+import { HR, INNER, SIDEWALK, METERS_PER_PX, hash, roadX, roadY, segKey, pointBlocked } from '../../engine/world';
 
 /* ==========================================================================
    Rescue Run — mission model (pure, no DOM, no engine edits).
@@ -96,6 +96,12 @@ export function planRescue(world: World, difficulty: RescueDifficulty, nav: NavL
     if (Math.hypot(s.x - world.start.x, s.y - world.start.y) < 450) continue;
     if (Math.hypot(s.x - safe.x, s.y - safe.y) < 450) continue;
     if (chosen.some((c) => Math.hypot(c.x - s.x, c.y - s.y) < 700)) continue;
+    if (pointBlocked(world, s.x, s.y, 6)) continue;
+    // A clear pedestrian point alone is insufficient: parked cars / barriers
+    // may leave no vehicle-sized stopping space inside the boarding ring.
+    const canStop = Array.from({ length: 16 }, (_, k) => k * Math.PI / 8)
+      .some(a => !pointBlocked(world, s.x + Math.cos(a) * 45, s.y + Math.sin(a) * 45, 24));
+    if (!canStop || !junctionPath(world, nearestJunction(world, world.start.x, world.start.y), nearestJunction(world, s.x, s.y))) continue;
     chosen.push(s);
   }
   return {

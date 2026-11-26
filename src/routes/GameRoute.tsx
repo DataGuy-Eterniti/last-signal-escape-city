@@ -18,11 +18,16 @@ import { CrimeHud } from '../components/hud/CrimeHud';
 import { Meter } from '../components/hud/HudKit';
 import { IconCargo, IconWrench } from '../components/hud/Icons';
 import { MissionResult, Outcome, ResultStat } from '../components/hud/MissionResult';
-import { Mission, getMission } from '../ui/missions';
+import { Mission, getMission, missionDifficulty } from '../ui/missions';
 import { CrimeHudState, HeatEvent, PURSUIT_AT, dangerMarkers, nextTurn, routePolyline } from '../ui/hudModel';
 import { Camera, createCamera, updateCamera } from '../engine/camera';
 import { CrimeRun, createCrimeRun, crimeStep } from '../ui/crimeDirector';
 import { HEAT_LABELS } from '../components/hud/CrimeHud';
+
+import { RescueHud, RescueHudState, RescueObjectiveChip } from '../components/hud/RescueHud';
+import { NAV_LEVELS, NavLevel, RescueState, counts, currentObjective, isFinished, planRescue, rescueScore, routePolylineTo, stepRescue } from '../ui/rescue/rescueModel';
+import { drawRescueWorld, survivorTone } from '../ui/rescue/rescueCanvas';
+import { rescueHudFor } from '../ui/rescue/rescueHudModel';
 
 const i = (n: number) => ({ ['--i' as string]: n } as React.CSSProperties);
 const MAX_KMH = 220;
@@ -43,7 +48,7 @@ interface Hud {
 }
 
 /** Minimap: cached city thumbnail + live markers, redrawn only on HUD ticks (~10 Hz). */
-const Minimap: React.FC<{ world: World; x: number; y: number; angle: number }> = ({ world, x, y, angle }) => {
+const Minimap: React.FC<{ world: World; x: number; y: number; angle: number; rescue: RescueState | null }> = ({ world, x, y, angle, rescue }) => {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const SIZE = 168;
   useEffect(() => {
@@ -58,6 +63,13 @@ const Minimap: React.FC<{ world: World; x: number; y: number; angle: number }> =
     if (!m) return;
     m.drawImage(base, 0, 0);
     const s = base.width / world.width;
+    if (rescue && NAV_LEVELS[rescue.nav].minimapSurvivors) {
+      for (const v of rescue.survivors) {
+        if (v.status !== 'waiting' && v.status !== 'boarding') continue;
+        m.fillStyle = survivorTone(v);
+        m.beginPath(); m.arc(v.x * s, v.y * s, 2.5, 0, Math.PI * 2); m.fill();
+      }
+    }
     m.save();
     m.translate(x * s, y * s);
     m.rotate(angle + Math.PI / 2);
@@ -69,7 +81,7 @@ const Minimap: React.FC<{ world: World; x: number; y: number; angle: number }> =
     m.closePath();
     m.fill();
     m.restore();
-  }, [world, x, y, angle]);
+  }, [world, x, y, angle, rescue, rescue?.time]);
   return <canvas ref={ref} style={{ display: 'block', borderRadius: 8 }} aria-label="Minimap" />;
 };
 
@@ -104,8 +116,14 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
   const [showPairingModal, setShowPairingModal] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
   const [flash, setFlash] = useState(0);
-  const [result, setResult] = useState<{ time: number; best: number | null; newBest: boolean; outcome: Outcome; stats: ResultStat[] } | null>(null);
+  const [result, setResult] = useState<{ time: number; best: number | null; newBest: boolean; outcome: Outcome; stats: ResultStat[]; score?: ReturnType<typeof rescueScore> } | null>(null);
   const [crimeHud, setCrimeHud] = useState<CrimeHudState | null>(null);
+  const rescueRef = useRef<RescueState | null>(null);
+  const navRef = useRef<NavLevel>((() => {
+    const value = new URLSearchParams(window.location.search).get('nav');
+    return value === 'guided' || value === 'survival' ? value : 'explorer';
+  })());
+  const [rescueHud, setRescueHud] = useState<RescueHudState | null>(null);
   const crimeRef = useRef<CrimeRun | null>(null);
 
   const [hud, setHud] = useState<Hud>({
@@ -156,6 +174,13 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     cameraRef.current = createCamera(v);
     routeRef.current = routePolyline(w, v.x, v.y, v.angle);
     crimeRef.current = missionRef.current?.id === 'crime' ? createCrimeRun(actorsRef.current, w) : null;
+    rescueRef.current = missionRef.current?.id === 'rescue'
+      ? planRescue(w, missionDifficulty(missionRef.current, w.city), navRef.current) : null;
+    setRescueHud(rescueRef.current ? rescueHudFor(rescueRef.current, w, v) : null);
+    guidanceRef.current = true;
+    keysDownRef.current = {};
+    receiverRef.current.reset();
+    setToast(null);
     setCrimeHud(null);
     setResult(null);
     prewarm(w, w.start.x, w.start.y);
@@ -173,9 +198,11 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     setPhase('mission');
   };
 
-  const pickMission = (m: Mission) => {
+  const pickMission = (m: Mission, options?: { nav: NavLevel }) => {
+    navRef.current = options?.nav ?? 'explorer';
     const url = new URL(window.location.href);
     url.searchParams.set('mission', m.id);
+    url.searchParams.set('nav', navRef.current);
     window.history.replaceState({}, '', url.toString());
     setMission(m);
     missionRef.current = m;
@@ -245,7 +272,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
     const down = (e: KeyboardEvent) => {
       keysDownRef.current[e.code] = true;
       if (e.code === 'KeyP') setShowPairingModal((p) => !p);
-      if (e.code === 'KeyG') {
+      if (e.code === 'KeyG' && (!rescueRef.current || NAV_LEVELS[rescueRef.current.nav].ribbon)) {
         guidanceRef.current = !guidanceRef.current;
         setToast(guidanceRef.current ? 'Route guidance on' : 'Route guidance off');
       }
@@ -354,6 +381,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
       // mission rules + outcome
       if (phaseRef.current === 'play') {
         const v = vehicleRef.current;
+        const rescue = rescueRef.current;
         const crime = crimeRef.current;
         const loss = crime
           ? crimeStep(crime, { t: elapsedRef.current, dt: Math.min(dt, 0.05), events: heatEvents, crashDamage, bulletDamage, world: w, vehicle: v, actors })
@@ -361,17 +389,41 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
         const finish = (outcome: Outcome, won: boolean) => {
           const time = elapsedRef.current;
           const prev = readBest(w.city.id);
-          const isCourier = !crime;
+          const isCourier = missionRef.current?.id === 'courier';
           if (won && isCourier) writeBest(w.city.id, time);
           const stats: ResultStat[] = [{ label: 'Package', value: `${Math.round(integrityRef.current)}%`, icon: 'cargo', highlight: integrityRef.current < 30 }];
           if (crime) {
             stats.push({ label: 'Vehicle', value: `${Math.round(crime.vehicle)}%`, icon: 'vehicle', highlight: crime.vehicle < 30 });
             stats.push({ label: `Peak heat · ${HEAT_LABELS[Math.min(5, Math.floor(crime.peakHeat))]}`, value: `${Math.floor(crime.peakHeat)}/5`, icon: 'heat', highlight: crime.peakHeat >= PURSUIT_AT });
           }
-          setResult({ time, best: prev, newBest: won && isCourier && (prev === null || time < prev), outcome, stats });
+          if (rescue) {
+            const c = counts(rescue);
+            stats.splice(0, stats.length,
+              { label: 'Survivors saved', value: `${c.rescued}/${c.total}`, icon: 'survivor', highlight: true },
+              { label: 'Vehicle', value: `${Math.round(integrityRef.current)}%`, icon: 'vehicle' },
+              { label: 'Lost', value: String(c.lost), icon: 'lost', highlight: c.lost > 0 });
+          }
+          phaseRef.current = won ? 'won' : 'lost';
+          setResult({ score: rescue ? rescueScore(rescue, integrityRef.current) : undefined, time, best: prev, newBest: won && isCourier && (prev === null || time < prev), outcome, stats });
           setPhase(won ? 'won' : 'lost');
         };
-        if (Math.hypot(v.x - w.extraction.x, v.y - w.extraction.y) < EXTRACT_RADIUS) finish('escaped', true);
+        if (rescue) {
+          if (integrityRef.current <= 0) {
+            for (const survivor of rescue.survivors) {
+              if (survivor.status !== 'rescued' && survivor.status !== 'lost') { survivor.status = 'lost'; survivor.board = 0; }
+            }
+            finish('wrecked', false);
+          } else {
+            const events = stepRescue(rescue, v, v.speed, dt);
+            if (events.some(e => e.kind === 'full')) setToast('Seats full: head to the safe zone');
+            else if (events.some(e => e.kind === 'boarded')) setToast('Survivor onboard');
+            else if (events.some(e => e.kind === 'lost')) setToast('A survivor could not wait any longer');
+            if (isFinished(rescue)) {
+              const c = counts(rescue);
+              finish(c.rescued === c.total ? 'rescue-complete' : c.rescued > 0 ? 'rescue-partial' : 'rescue-failed', c.rescued > 0);
+            }
+          }
+        } else if (Math.hypot(v.x - w.extraction.x, v.y - w.extraction.y) < EXTRACT_RADIUS) finish('escaped', true);
         else if (integrityRef.current <= 0) finish('package-lost', false);
         else if (loss) finish(loss, false);
       }
@@ -400,14 +452,26 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
       const sh = shakeRef.current;
       ctx.setTransform(scaleRef.current, 0, 0, scaleRef.current, 0, 0);
       const cam = (cameraRef.current = updateCamera(cameraRef.current ?? createCamera(vehicleRef.current), vehicleRef.current, Math.min(dt, 0.05), cssW, cssH));
+      const shakeX = sh > 0.3 ? (Math.random() - 0.5) * sh : 0;
+      const shakeY = sh > 0.3 ? (Math.random() - 0.5) * sh : 0;
+      const rescue = rescueRef.current;
       renderGame(ctx, cssW, cssH, vehicleRef.current, w, {
         time: (now - t0) / 1000,
-        shakeX: sh > 0.3 ? (Math.random() - 0.5) * sh : 0,
-        shakeY: sh > 0.3 ? (Math.random() - 0.5) * sh : 0,
+        shakeX,
+        shakeY,
         actors: actorsRef.current ?? undefined,
         camera: cam,
-        route: guidanceRef.current && phaseRef.current === 'play' ? routeRef.current : undefined
+        route: guidanceRef.current && (!rescue || NAV_LEVELS[rescue.nav].ribbon) && phaseRef.current === 'play' ? routeRef.current : undefined,
+        goalMarker: !rescue, // Rescue HUD owns navigation markers.
+        extractionBeacon: !rescue
       });
+      if (rescue) {
+        ctx.save();
+        const s = scaleRef.current, z = cam.zoom;
+        ctx.setTransform(s * z, 0, 0, s * z, s * (Math.round(cssW / 2 + shakeX) - cam.x * z), s * (Math.round(cssH / 2 + shakeY) - cam.y * z));
+        drawRescueWorld(ctx, rescue, (now - t0) / 1000, { showPatience: rescue.nav !== 'survival', showMarkers: rescue.nav !== 'survival' });
+        ctx.restore();
+      }
     };
     animId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animId);
@@ -422,7 +486,10 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
       const dx = w.extraction.x - v.x;
       const dy = w.extraction.y - v.y;
       const district = districtAt(w, v.x, v.y);
-      routeRef.current = routePolyline(w, v.x, v.y, v.angle);
+      const rescue = rescueRef.current;
+      const obj = rescue ? currentObjective(rescue, v) : null;
+      routeRef.current = rescue ? (NAV_LEVELS[rescue.nav].ribbon && obj ? routePolylineTo(w, v.x, v.y, obj.x, obj.y) : []) : routePolyline(w, v.x, v.y, v.angle);
+      if (rescue) setRescueHud(rescueHudFor(rescue, w, v));
       if (phaseRef.current === 'play' && district !== districtRef.current) {
         if (districtRef.current) setToast(district);
         districtRef.current = district;
@@ -482,8 +549,9 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
       )}
 
       {phase !== 'select' && phase !== 'mission' && world && (
-        <>
+        <div className="hud-root">
           {mission?.id === 'crime' && crimeHud && phase === 'play' && <CrimeHud state={crimeHud} />}
+          {mission?.id === 'rescue' && rescueHud && phase === 'play' && <RescueHud state={rescueHud} />}
           {/* Crash flash */}
           {flash > 0 && (
             <div
@@ -499,7 +567,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
           )}
 
           {/* Top HUD */}
-          <header
+          <header className="hud-top"
             style={{ position: 'absolute', top: 20, left: 24, right: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', pointerEvents: 'none', gap: 16 }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
@@ -528,6 +596,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
             </div>
 
             {/* Objective */}
+            {mission?.id === 'rescue' ? (rescueHud?.objective && <RescueObjectiveChip objective={rescueHud.objective} showDistance={NAV_LEVELS[rescueHud.nav].distances} />) : (
             <div className="glass reveal" style={{ ...i(3), display: 'flex', alignItems: 'center', gap: 14, padding: '10px 18px', borderRadius: 999 }}>
               <Navigation
                 size={18}
@@ -550,6 +619,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
               </span>
             </div>
 
+            )}
             <button
               onClick={() => setShowPairingModal((p) => !p)}
               className="btn btn-ghost reveal"
@@ -561,7 +631,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
           </header>
 
           {/* Speed + integrity — bottom left */}
-          <div className="glass reveal" style={{ ...i(5), position: 'absolute', bottom: 24, left: 24, padding: '16px 22px 16px 16px', display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div className="glass reveal hud-speed" style={{ ...i(5), position: 'absolute', bottom: 24, left: 24, padding: '16px 22px 16px 16px', display: 'flex', alignItems: 'center', gap: 14 }}>
             <div style={{ position: 'relative', width: 112, height: 112 }}>
               <SpeedArc value={hud.kmh / MAX_KMH} nitro={hud.nitro} size={112} />
               <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', textAlign: 'center' }}>
@@ -594,7 +664,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
                     <span className="kicker" style={{ fontSize: 8, display: 'flex', gap: 5, alignItems: 'center' }}>
-                      <Shield size={10} /> Package
+                      <Shield size={10} /> {mission?.id === 'rescue' ? 'Vehicle' : 'Package'}
                     </span>
                     <span className="num" style={{ fontSize: 11, color: integrityColor }}>
                       {hud.integrity}%
@@ -612,13 +682,15 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
           </div>
 
           {/* Minimap — bottom right */}
-          <div className="glass reveal" style={{ ...i(6), position: 'absolute', bottom: 24, right: 24, padding: 10 }}>
+          {(!rescueHud || rescueHud.nav !== 'survival' || mission?.id !== 'rescue') && (
+          <div className="glass reveal hud-minimap" style={{ ...i(6), position: 'absolute', bottom: 24, right: 24, padding: 10 }}>
             <div className="kicker" style={{ fontSize: 8, display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 8px 2px' }}>
               <MapIcon size={10} /> {world.city.name}
             </div>
-            <Minimap world={world} x={vehicleRef.current.x} y={vehicleRef.current.y} angle={vehicleRef.current.angle} />
+            <Minimap world={world} x={vehicleRef.current.x} y={vehicleRef.current.y} angle={vehicleRef.current.angle} rescue={rescueRef.current} />
           </div>
 
+          )}
           {/* Result overlay (mode-aware) */}
           {(phase === 'won' || phase === 'lost') && result && (
             <MissionResult
@@ -627,6 +699,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
               cityName={world.city.name}
               time={result.time}
               stats={result.stats}
+              score={result.score}
               line={
                 {
                   escaped: mission?.id === 'crime' ? `You shook the police and made ${world.extraction.name}.` : `You made ${world.extraction.name} in ${fmtTime(result.time)}.`,
@@ -647,7 +720,7 @@ export const GameRoute: React.FC<{ onExit?: () => void }> = ({ onExit }) => {
               onCity={backToSelect}
             />
           )}
-        </>
+        </div>
       )}
 
       {/* Toast */}

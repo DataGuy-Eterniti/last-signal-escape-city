@@ -43,3 +43,6 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# Local Base44 app link (account-specific)
+base44/.app.jsonc

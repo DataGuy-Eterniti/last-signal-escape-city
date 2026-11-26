@@ -899,7 +899,7 @@ function drawRoute(ctx: CanvasRenderingContext2D, route: { x: number; y: number 
   ctx.restore();
 }
 
-function drawCity(ctx: CanvasRenderingContext2D, world: World, camX: number, camY: number, w: number, h: number, time: number, actors?: Actors, route?: { x: number; y: number }[]) {
+function drawCity(ctx: CanvasRenderingContext2D, world: World, camX: number, camY: number, w: number, h: number, time: number, actors?: Actors, route?: { x: number; y: number }[], extractionBeacon = true) {
   const halfW = w / 2;
   const halfH = h / 2;
   const left = camX - halfW;
@@ -1088,7 +1088,7 @@ function drawCity(ctx: CanvasRenderingContext2D, world: World, camX: number, cam
 
   // extraction beacon (pulsing gold ring)
   const ex = world.extraction;
-  if (Math.abs(ex.x - camX) < halfW + 200 && Math.abs(ex.y - camY) < halfH + 200) {
+  if (extractionBeacon && Math.abs(ex.x - camX) < halfW + 200 && Math.abs(ex.y - camY) < halfH + 200) {
     const pulse = (time * 0.8) % 1;
     const glow = getGlow('rgba(255, 210, 120, 0.55)', 90);
     if (glow) {
@@ -1168,6 +1168,8 @@ const CORNERS: [number, number][] = [
 /* ---------- main entry ---------- */
 
 export interface RenderOptions {
+  goalMarker?: boolean;
+  extractionBeacon?: boolean;
   time: number; // seconds, for beacons/pulses
   shakeX?: number;
   shakeY?: number;
@@ -1183,8 +1185,8 @@ function drawGoalMarker(ctx: CanvasRenderingContext2D, width: number, height: nu
   // safe frame that clears the HUD: header/objective on top, speed panel + minimap at the bottom
   const L = 48;
   const R = width - 48;
-  const T = 150;
-  const B = height - 190;
+  const T = Math.min(150, height * 0.28);
+  const B = Math.max(T + 40, height - Math.min(190, height * 0.3));
   if (gx > L && gx < R && gy > T && gy < B) return;
   const cx = (L + R) / 2;
   const cy = (T + B) / 2;
@@ -1232,7 +1234,7 @@ export function renderGame(
   ctx.save();
   ctx.translate(Math.round(width / 2 + (opts.shakeX ?? 0)), Math.round(height / 2 + (opts.shakeY ?? 0)));
   if (z !== 1) ctx.scale(z, z);
-  drawCity(ctx, world, cam.x, cam.y, width / z, height / z, opts.time, opts.actors, opts.route);
+  drawCity(ctx, world, cam.x, cam.y, width / z, height / z, opts.time, opts.actors, opts.route, opts.extractionBeacon);
 
   // ---- courier car ----
   ctx.translate(vehicle.x - cam.x, vehicle.y - cam.y);
@@ -1341,5 +1343,5 @@ export function renderGame(
 
   // off-screen extraction marker (screen space, above the vignette)
   const ex = world.extraction;
-  drawGoalMarker(ctx, width, height, width / 2 + (ex.x - cam.x) * z, height / 2 + (ex.y - cam.y) * z, Math.hypot(ex.x - vehicle.x, ex.y - vehicle.y) * 0.1);
+  if (opts.goalMarker !== false) drawGoalMarker(ctx, width, height, width / 2 + (ex.x - cam.x) * z, height / 2 + (ex.y - cam.y) * z, Math.hypot(ex.x - vehicle.x, ex.y - vehicle.y) * 0.1);
 }

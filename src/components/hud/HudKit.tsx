@@ -183,16 +183,17 @@ export const RouteCard: React.FC<{ route: RouteHint | null; accent?: string }> =
 
 /* ---------- objective chip (extraction + bearing + clock) ---------- */
 
-export const ObjectiveChip: React.FC<{ objective: ObjectiveState; label?: string; accent?: string; clock?: React.ReactNode }> = ({
+export const ObjectiveChip: React.FC<{ objective: ObjectiveState; label?: string; accent?: string; clock?: React.ReactNode; showBearing?: boolean }> = ({
   objective,
   label = 'Extraction',
   accent = 'var(--gold)',
-  clock
+  clock,
+  showBearing = true
 }) => (
   <div className="hud-panel" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '10px 18px', borderRadius: 999 }}>
-    <svg width={20} height={20} viewBox="0 0 24 24" style={{ transform: `rotate(${objective.bearing + Math.PI / 2}rad)`, transition: 'transform 120ms linear', color: accent }} aria-hidden="true">
+    {showBearing && <svg width={20} height={20} viewBox="0 0 24 24" style={{ transform: `rotate(${objective.bearing + Math.PI / 2}rad)`, transition: 'transform 120ms linear', color: accent }} aria-hidden="true">
       <path d="M12 3 19 20 12 16 5 20Z" fill="currentColor" />
-    </svg>
+    </svg>}
     <div>
       <div className="hud-label" style={{ fontSize: 8 }}>
         {label}

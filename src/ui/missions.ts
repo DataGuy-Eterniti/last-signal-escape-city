@@ -107,8 +107,7 @@ export const MISSIONS: Mission[] = [
     channel: 'Rescue control',
     accent: 'var(--gold)',
     difficultyStep: 0,
-    available: false, // designed; gameplay wiring pending (UI_UPGRADE_CHANGES.md, Gold Noir 3.0)
-    lockLabel: 'Design preview',
+    available: true,
     rescue: true
   }
 ];

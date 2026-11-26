@@ -235,7 +235,7 @@ export const MissionSelect: React.FC<{
                   className="glass reveal"
                   onMouseEnter={() => setActive(idx)}
                   onFocus={() => setActive(idx)}
-                  onClick={() => (on && mm.available ? onPick(mm) : setActive(idx))}
+                  onClick={() => (on && mm.available ? onPick(mm, mm.rescue ? { nav } : undefined) : setActive(idx))}
                   style={{
                     ...i(6 + idx),
                     textAlign: 'left',

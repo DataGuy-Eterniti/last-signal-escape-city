@@ -166,6 +166,7 @@ export const SurvivorRing: React.FC<{ markers: SurvivorMarker[]; distances: bool
 export const RescueObjectiveChip: React.FC<{ objective: NonNullable<RescueHudState['objective']>; showDistance: boolean }> = ({ objective, showDistance }) => (
   <ObjectiveChip
     objective={showDistance ? objective : { ...objective, distM: NaN }}
+    showBearing={showDistance}
     label={objective.kind === 'safe' ? 'Safe zone' : 'Nearest survivor'}
     accent={objective.kind === 'safe' ? 'var(--gold)' : '#fff6e4'}
   />

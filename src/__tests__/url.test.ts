@@ -61,4 +61,14 @@ describe('Controller URL Utility', () => {
     const url = getControllerUrl('AB12');
     expect(url).toBe('http://192.168.1.50:5173/controller?room=AB12');
   });
+
+  it('ignores private LAN overrides in production QR codes', () => {
+    Object.assign(window.location, {
+      origin: 'https://last-signal.base44.app',
+      hostname: 'last-signal.base44.app',
+      protocol: 'https:',
+      search: '?controllerOrigin=http://192.168.1.50:5173'
+    });
+    expect(getControllerUrl(' ab12 ', true)).toBe('https://last-signal.base44.app/controller?room=AB12');
+  });
 });

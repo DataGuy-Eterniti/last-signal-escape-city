@@ -9,7 +9,7 @@ declare const __LAN_IP__: string;
  * and in production (using the public HTTPS Base44 origin).
  */
 
-export function getControllerUrl(roomCode: string): string {
+export function getControllerUrl(roomCode: string, production = import.meta.env.PROD): string {
   const code = (roomCode || '').trim().toUpperCase();
 
   let baseOrigin = '';
@@ -17,6 +17,12 @@ export function getControllerUrl(roomCode: string): string {
   if (typeof window !== 'undefined') {
     const loc = window.location;
     const params = new URLSearchParams(loc.search);
+
+    // Hosted builds always pair against their own origin. Development overrides
+    // must never redirect a production QR code to a private or insecure host.
+    if (production) {
+      return `${loc.origin}/controller?room=${encodeURIComponent(code)}`;
+    }
 
     // 1. Explicit query param override: ?controllerOrigin=... or ?origin=...
     const queryOrigin = params.get('controllerOrigin') || params.get('origin');
