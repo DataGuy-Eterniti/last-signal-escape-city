@@ -35,6 +35,41 @@ function turnServers(): RTCIceServer[] {
 export const VERIFIED_ICE_SERVERS: RTCIceServer[] = [...STUN, ...turnServers()];
 export const HAS_TURN = VERIFIED_ICE_SERVERS.length > STUN.length;
 
+let ephemeralIcePromise: Promise<RTCIceServer[]> | null = null;
+
+/**
+ * Resolves ICE servers for PeerJS. Uses static env TURN if configured, otherwise
+ * attempts to fetch short-lived ephemeral credentials from the Base44 backend
+ * function `/api/functions/ice-servers` with a 1.5s timeout and safe STUN fallback.
+ */
+export function resolveIceServers(): Promise<RTCIceServer[]> {
+  if (HAS_TURN || typeof fetch === 'undefined') {
+    return Promise.resolve(VERIFIED_ICE_SERVERS);
+  }
+  if (!ephemeralIcePromise) {
+    ephemeralIcePromise = (async () => {
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 1500) : null;
+        const res = await fetch('/api/functions/ice-servers', {
+          method: 'GET',
+          signal: controller?.signal
+        });
+        if (timer) clearTimeout(timer);
+        if (!res.ok) return VERIFIED_ICE_SERVERS;
+        const body = (await res.json()) as { iceServers?: RTCIceServer[] };
+        if (Array.isArray(body?.iceServers) && body.iceServers.length > 0) {
+          return [...STUN, ...body.iceServers];
+        }
+      } catch {
+        /* fallback to STUN */
+      }
+      return VERIFIED_ICE_SERVERS;
+    })();
+  }
+  return ephemeralIcePromise;
+}
+
 /**
  * Host Manager for /game route (Laptop)
  * Creates and registers the room on PeerJS cloud (0.peerjs.com) and accepts incoming connections.
@@ -80,22 +115,25 @@ export class GameHostNetwork {
   }
 
   private register() {
-    const hostPeerId = derivePeerId(this.roomCode);
-    console.log(`[WebRTC Host] Attempting registration on signaling server with Peer ID: "${hostPeerId}" (Room: ${this.roomCode})`);
-
-    this.peer = new Peer(hostPeerId, {
-      debug: 2,
-      config: {
-        iceServers: VERIFIED_ICE_SERVERS
-      }
-    });
-
-    this.peer.on('open', (id) => {
+    resolveIceServers().then((iceServers) => {
       if (this.isDestroyed) return;
-      this.idRetries = 0;
-      console.log(`[WebRTC Host] SUCCESS: Host Peer ID "${id}" is live and registered on signaling server. TURN relay: ${HAS_TURN ? 'on' : 'off'}`);
-      this.updateState({ status: 'connecting', roomId: this.roomCode, errorMessage: undefined });
-    });
+      const hostPeerId = derivePeerId(this.roomCode);
+      const turnActive = iceServers.length > STUN.length;
+      console.log(`[WebRTC Host] Attempting registration on signaling server with Peer ID: "${hostPeerId}" (Room: ${this.roomCode})`);
+
+      this.peer = new Peer(hostPeerId, {
+        debug: 2,
+        config: {
+          iceServers
+        }
+      });
+
+      this.peer.on('open', (id) => {
+        if (this.isDestroyed) return;
+        this.idRetries = 0;
+        console.log(`[WebRTC Host] SUCCESS: Host Peer ID "${id}" is live and registered on signaling server. TURN relay: ${turnActive ? 'on' : 'off'}`);
+        this.updateState({ status: 'connecting', roomId: this.roomCode, errorMessage: undefined });
+      });
 
     this.peer.on('connection', (conn) => {
       if (this.isDestroyed) {
@@ -164,6 +202,7 @@ export class GameHostNetwork {
       } catch (e) {
         console.error('[WebRTC Host] Reconnect failed:', e);
       }
+    });
     });
   }
 
@@ -336,12 +375,14 @@ export class ControllerNetwork {
 
     console.log(`[WebRTC Controller] Initializing client peer to connect to room: "${this.roomCode}"`);
 
-    this.peer = new Peer({
-      debug: 2,
-      config: {
-        iceServers: VERIFIED_ICE_SERVERS
-      }
-    });
+    resolveIceServers().then((iceServers) => {
+      if (this.isDestroyed) return;
+      this.peer = new Peer({
+        debug: 2,
+        config: {
+          iceServers
+        }
+      });
 
     this.peer.on('open', (clientId) => {
       if (this.isDestroyed) return;
@@ -400,6 +441,7 @@ export class ControllerNetwork {
       } catch {
         /* safe ignore */
       }
+    });
     });
   }
 
