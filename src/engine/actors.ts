@@ -379,13 +379,11 @@ export function updateActors(s: Actors, world: World, player: VehicleState, dt: 
     const dxp = o.x - player.x;
     const dyp = o.y - player.y;
     const dp = Math.hypot(dxp, dyp);
-    if (dp < CAR_RADIUS + CAR_AXLE + 4 && Math.abs(player.speed) > 40 && o.stunned <= 0) {
-      const push = (CAR_RADIUS + CAR_AXLE + 10 - dp) / Math.max(dp, 1);
+    if (dp < CAR_RADIUS + CAR_AXLE + 8) {
+      // Non-violent arcade evasion: officers step back clear of the vehicle path without impact
+      const push = (CAR_RADIUS + CAR_AXLE + 14 - dp) / Math.max(dp, 1);
       o.x += dxp * push;
       o.y += dyp * push;
-      o.stunned = 2.5;
-      o.aim = 0;
-      ev.officerStunned = true;
     }
     if (o.stunned > 0) {
       o.stunned -= dt;

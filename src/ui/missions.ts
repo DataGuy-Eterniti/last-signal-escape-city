@@ -47,17 +47,17 @@ export const MISSIONS: Mission[] = [
     id: 'crime',
     name: 'Crime City Pursuit',
     kicker: 'Heat builds fast',
-    tagline: 'Every shot, crash and officer you shove raises your heat. Lose them, or lose everything.',
+    tagline: 'Every traffic crash, barricade hit and close pursuit raises your heat. Lose them, or lose everything.',
     objective: 'Reach the extraction point with the car and the cargo in one piece while police heat climbs.',
     hazards: [
       { icon: 'siren', label: 'Heat & pursuit' },
-      { icon: 'gunman', label: 'Patrols that shoot on sight' },
+      { icon: 'gunman', label: 'Checkpoints with EMP tracers' },
       { icon: 'radio', label: 'Police radio tracking you' },
       { icon: 'traffic', label: 'Traffic & barricades' }
     ],
     briefing: [
       'All units: courier vehicle sighted downtown.',
-      'Suspect is armed with sensitive cargo. Lethal force authorised at checkpoints.',
+      'Checkpoint patrols are authorised to intercept and disable the suspect vehicle.',
       'Heat rises with every incident. At three badges, a full pursuit begins.'
     ],
     channel: 'Police dispatch',

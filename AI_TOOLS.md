@@ -30,6 +30,10 @@ In compliance with the project owner policy, transparent development guidelines,
 - **Role**: Implementation and verification tool directed by the project owner.
 - **Scope**: Connected the existing Rescue Run model, canvas helpers, HUD and results to live gameplay; corrected compact extraction guidance and production controller URLs; added regression coverage and reviewed Base44 deployment readiness. Physical Android acceptance and hosted verification remain owner checks. Codex is not a human contributor, Git author, committer or co-author.
 
+### 5. Base44 AI Builder
+- **Role**: Platform application scaffolding and initial Base44 project generation tool.
+- **Scope**: Initialized the Base44 app (`6b0fb7d46c549d4ad76a0464`, `last-signal-drive`) with `public_without_login` configuration, generated initial landing/controller/game prototypes and evaluated a `PairingRoom` realtime actor seam before integration with the owner's tested Gold Noir Canvas 2D + WebRTC build. Base44 AI Builder is a tool only and is not listed as a Git contributor, author, or `Co-authored-by` entity.
+
 ## Policy & Attribution Rules
 - All code generated or suggested by AI tools undergoes review, testing, and validation by the project owner.
 - Third-party copyrighted game characters, audio tracks, and art assets are strictly prohibited.

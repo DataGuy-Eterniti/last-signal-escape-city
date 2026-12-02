@@ -92,9 +92,9 @@ export function crimeStep(run: CrimeRun, s: CrimeStepInput): CrimeLoss {
   } else if (before >= PURSUIT_AT && run.heat.value < PURSUIT_AT) {
     say(run, s.t, 'Dispatch', 'Lost visual on the suspect. Units, hold your positions.', 'success', true);
   } else if (s.events.includes('officer-down')) {
-    say(run, s.t, unit(run), `Officer down on ${street}!`, 'alert');
+    say(run, s.t, unit(run), `Checkpoint evaded on ${street}!`, 'alert');
   } else if (s.events.includes('hit')) {
-    say(run, s.t, unit(run), `Shots on target near ${street}.`, 'alert');
+    say(run, s.t, unit(run), `EMP tracer hit near ${street}.`, 'alert');
   } else if (s.events.includes('traffic-crash')) {
     say(run, s.t, unit(run), `Collision reported, ${street}. Suspect still moving ${dir}.`, 'info');
   }
